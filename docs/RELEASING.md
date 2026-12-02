@@ -21,6 +21,11 @@
 node --test tests/*.test.js
 ```
 
+SSO ポータルからの入場の流れが変わっていないかを確かめます。ポータルの URL は DUET や大学の都合で変わることがあり、変わると入場で止まることがあります（E-038）。
+
+1. SSO ポータルの「DUET」のリンクが開く URL を確かめる。`/gakusei/html/` 以下のパスで、[GUARD-002](spec/features/session-guard.md) の「入場に使われる既知のパス」にあること。なければ、仕様の一覧に足すかを先に決める
+2. BetterDuet を有効にしたまま、ポータルの「DUET」を押す。着地ページの URL に `via=portal` が付き、DUET の画面が表示されること
+
 ## 2. コミットしてタグを付ける
 
 ```bash

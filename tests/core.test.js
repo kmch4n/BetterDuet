@@ -291,6 +291,55 @@ test("GUARD-002 landingTarget returns entry for the entry path", () => {
     });
 });
 
+test("GUARD-002 landingTarget treats every known entry path as entry (E-038)", () => {
+    assert.ok(core.ENTRY_FROMS.includes(core.ENTRY_FROM));
+    assert.ok(core.ENTRY_FROMS.includes("fb/fb010/FB01001G.html"));
+    for (const from of core.ENTRY_FROMS) {
+        for (const loggedOut of [false, true]) {
+            assert.deepEqual(core.landingTarget({ from, via: null, record: null, ownTabId: 1, loggedOut }), {
+                kind: "entry",
+            });
+        }
+    }
+});
+
+test("GUARD-002 landingTarget treats a portal navigation as entry whatever the path", () => {
+    const record = { tabId: 1, screenId: "FB17002G", menuScreenId: "FB17001G", history: [], index: 0 };
+    for (const loggedOut of [false, true]) {
+        assert.deepEqual(
+            core.landingTarget({
+                from: "fb/fb990/FB99999G.html",
+                via: core.PORTAL_VIA,
+                record,
+                ownTabId: 1,
+                loggedOut,
+            }),
+            { kind: "entry" },
+        );
+    }
+});
+
+test("GUARD-002 landingTarget ignores an unknown via value", () => {
+    assert.deepEqual(
+        core.landingTarget({
+            from: "fb/fb020/FB02001G.html",
+            via: "other",
+            record: null,
+            ownTabId: 1,
+            loggedOut: true,
+        }),
+        { kind: "loggedOut" },
+    );
+});
+
+test("GUARD-004 shouldRetrySso retries once on GUARD-4 only", () => {
+    assert.equal(core.shouldRetrySso("GUARD-4", false), true);
+    assert.equal(core.shouldRetrySso("GUARD-4", true), false);
+    for (const id of ["GUARD-3", "TAB-2", "GUARD-1"]) {
+        assert.equal(core.shouldRetrySso(id, false), false, id);
+    }
+});
+
 test("TAB-005 landingTarget returns loggedOut", () => {
     assert.deepEqual(
         core.landingTarget({ from: "fb/fb020/FB02001G.html", record: null, ownTabId: 1, loggedOut: true }),

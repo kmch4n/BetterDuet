@@ -14,10 +14,24 @@
     },
     {
         "id": 2,
-        "priority": 2,
+        "priority": 3,
         "action": { "type": "allow" },
         "condition": {
             "urlFilter": "|https://duet.doshisha.ac.jp/gakusei/html/fb/fb010/FB01090G.html?betterduet=sso|",
+            "resourceTypes": ["main_frame"],
+            "requestMethods": ["get"]
+        }
+    },
+    {
+        "id": 3,
+        "priority": 2,
+        "action": {
+            "type": "redirect",
+            "redirect": { "regexSubstitution": "https://duet.doshisha.ac.jp/betterduet-landing?from=\\1&via=portal" }
+        },
+        "condition": {
+            "regexFilter": "^https://duet\\.doshisha\\.ac\\.jp/gakusei/html/([A-Za-z0-9/._-]*)",
+            "initiatorDomains": ["doshisha.ex-tic.com"],
             "resourceTypes": ["main_frame"],
             "requestMethods": ["get"]
         }

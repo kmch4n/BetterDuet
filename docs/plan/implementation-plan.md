@@ -2,7 +2,8 @@
 
 > **Status (2026-10-17): implemented as v0.1.0.** Changes made after this plan was written, all reflected in the code and the spec:
 > - Logout XHR is held until the SW acknowledges (`xhr:logout { reqId }` → `logout:ack { reqId }`, max 500 ms) because DUET closes the tab right after the logout response.
-> - `rules.json` has a second rule: an `allow` rule (`urlFilter`, priority 2) for exactly `FB01090G.html?betterduet=sso`. `landing.js` navigates there once (`sessionStorage` `betterduet:ssoTried`) when an SSO entry's revival reports `ssoExpired` (GUARD-004, E-027).
+> - `rules.json` has a second rule: an `allow` rule (`urlFilter`, priority 3) for exactly `FB01090G.html?betterduet=sso`. `landing.js` navigates there once (`sessionStorage` `betterduet:ssoTried`) when a landing tab's revival reports `ssoExpired`, whatever the landing kind (GUARD-004, E-027, E-038).
+> - `rules.json` has a third rule (2026-12-02): a `redirect` rule (priority 2) with `initiatorDomains: ["doshisha.ex-tic.com"]` that appends `&via=portal`, so SSO-portal navigations count as entry whatever path the portal opens (GUARD-001/002, E-038).
 > - Injected UI uses DUET-matched tokens (`content/tokens.css`) and `bd-` classes (NOTICE-002).
 > The implementation map for humans is `docs/TechNote.md`; verification steps are in `docs/DEVELOPMENT.md`.
 
@@ -87,6 +88,7 @@ Verified in E-025. Exactly:
 - `HOME = "FB02001G"`, `NOTICES_SCREEN = "FB01701G"` (お知らせ, used for entry with a new session).
 - `DUET_FORM_IDS = ["unloadform", "member", "form1", "menuform"]`, `COMMON_FORM_IDS = ["unloadform", "member", "menuform"]`.
 - `ENTRY_PATH = "/gakusei/html/fb/fb010/FB01090G.html"`, `ENTRY_FROM = "fb/fb010/FB01090G.html"`, `ENTRY_SCREEN = "FB01090G"`.
+- `ENTRY_FROMS = [ENTRY_FROM, "fb/fb010/FB01001G.html"]` (known entry paths; the portal opens `FB01001G` since 2026-12, E-038), `PORTAL_VIA = "portal"`.
 - `LANDING_PATH = "/betterduet-landing"`, `SSO_PORTAL_URL = "https://doshisha.ex-tic.com/idm/user/portal/"`.
 - `LOGOUT_PATTERN = /unloadform(?::|%3A)__link_clicked__=unloadform(?::|%3A)closeWindow/i` (jQuery `$.param` encodes `:` as `%3A` in both key and value).
 - `NOTICES`: `{ [id]: { kind: "info" | "warning", text, button: null | { label, action: "reopen" | "openPortal" } } }` for `TAB-1`, `TAB-2`, `GUARD-1`, `GUARD-2`, `GUARD-3`, `GUARD-4`, `BACK-1`, with texts copied verbatim from the specs.
@@ -121,7 +123,8 @@ Verified in E-025. Exactly:
 | `decideSubmit({ pageGen, latestGen, loggedOut, formId })` | `"loggedOut"` if `loggedOut`; `"send"` if `pageGen === latestGen`; `"rewrite"` if `isCommonForm(formId)`; else `"block"`. |
 | `applyLoad(record, { tabId, screenId, pendingBack })` | Next `TabRecord`. `menuScreenId` = `screenId` if menu screen, else previous `menuScreenId` or `HOME`. If `pendingBack` is set and `pendingBack.target === menuScreenId`: keep history, set `index = pendingBack.nextIndex`, and set `history[index] = { s: screenId, m: menuScreenId }`. Otherwise: truncate after `index`, push `{ s, m }` unless `s` equals the current entry's `s`, `index` = last. Cap 50 (drop oldest, shift index). `record` may be `null`. Always set `tabId`. |
 | `planBack(record)` | Let `cur = record.history[record.index]`. Walk `i = index - 1 … 0`; return `{ targetScreenId: history[i].m, nextIndex: i }` for the first `i` where `history[i].m !== cur.s`. `null` if none. Test cases must include: home → 成績 → お知らせ, back twice; 登録科目一覧 → detail, back once (target `FB17001G`); single entry (null). |
-| `landingTarget({ from, record, ownTabId, loggedOut })` | `from === ENTRY_FROM` → `{ kind: "entry" }`; else `loggedOut` → `{ kind: "loggedOut" }`; else record → `{ kind: "screen", screenId: record.menuScreenId, duplicated: record.tabId !== ownTabId, hadDetail: !isMenuScreen(record.screenId) }`; else `{ kind: "screen", screenId: HOME, duplicated: false, hadDetail: false }`. |
+| `landingTarget({ from, via, record, ownTabId, loggedOut })` | `via === PORTAL_VIA` or `ENTRY_FROMS.includes(from)` → `{ kind: "entry" }`; else `loggedOut` → `{ kind: "loggedOut" }`; else record → `{ kind: "screen", screenId: record.menuScreenId, duplicated: record.tabId !== ownTabId, hadDetail: !isMenuScreen(record.screenId) }`; else `{ kind: "screen", screenId: HOME, duplicated: false, hadDetail: false }`. |
+| `shouldRetrySso(noticeId, alreadyTried)` | `noticeId === "GUARD-4" && !alreadyTried` (GUARD-004, used by landing.js for every landing kind). |
 | `isLogoutBody(body)` | `typeof body === "string" && LOGOUT_PATTERN.test(body)`. |
 | `classifyEntryHtml(html)` | `"entry"` if `html` contains a `form1` and `form1:goHome` (the onclick of `#goHome` on the entry page, E-020-style markup); `"duetError"` if `classifyErrorText(html)`; else `"unknown"`. |
 
@@ -227,7 +230,7 @@ Handlers:
 
 At document_start hide the 404 (`document.documentElement.style.visibility = "hidden"`). On `DOMContentLoaded` replace the body with a centered panel `DUET を開いています…`, then make it visible.
 
-`state:get` → `landingTarget({ from, record, ownTabId: state.tabId, loggedOut: state.loggedOut })`:
+`state:get` → `landingTarget({ from, via, record, ownTabId: state.tabId, loggedOut: state.loggedOut })`:
 
 - `entry` → `open:request { screenId: HOME, reason: "entry" }`.
 - `loggedOut` → render `TAB-2` in the panel.

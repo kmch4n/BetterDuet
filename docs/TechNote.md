@@ -2,7 +2,7 @@
 
 BetterDuet の実装が、どのファイルで、どういう仕組みで動いているかをまとめた文書です。何をすべきかは [仕様書](spec/README.md) が決め、DUET 側の挙動は [duet-platform.md](spec/duet-platform.md) に記録しています。この文書はその間をつなぐ、実装の地図です。
 
-最終更新: 2026-10-19
+最終更新: 2026-12-02
 
 ## 先に知っておくこと
 
@@ -18,7 +18,7 @@ DUET のサーバーは、セッションごとに「現在の画面」を1つ�
 | ファイル | 動く場所 | 役割 |
 |---|---|---|
 | `extension/manifest.json` | — | 権限（`storage`、`declarativeNetRequest`、DUET のホストだけ）、スクリプトの注入順 |
-| `extension/rules.json` | Chrome | GET の遮断（ID 1、redirect）と、SSO の往復用の例外（ID 2、allow、`urlFilter`） |
+| `extension/rules.json` | Chrome | GET の遮断（ID 1、redirect）、SSO の往復用の例外（ID 2、allow、`urlFilter`）、SSO ポータルからの GET の目印（ID 3、redirect、`initiatorDomains`） |
 | `extension/core.js` | どこでも | 純粋な関数と定数。画面 ID の表、お知らせの文言、送信の判定、「戻る」の履歴の計算など。Node のテストからも読み込む |
 | `extension/background.js` | Service Worker | 最新の画面の記録、送信の列（ジョブ）、各メッセージの処理 |
 | `extension/content/early-hook.js` | ページ（MAIN world、`document_start`） | DUET のスクリプトより先に動き、`form.submit()`、`popstate`、Alt+←、ログアウトの XHR を横取りする |
@@ -48,7 +48,7 @@ DUET のサーバーは、セッションごとに「現在の画面」を1つ�
 
 `/gakusei/html/` への画面としての GET は、Chrome の中で `/betterduet-landing?from=<元のパス>` に付け替えられます。DUET にはそのパスがないので 404 が返るだけで、セッションは無事です。landing.js が 404 の中身を隠し、次の順で開く画面を決めます。
 
-1. `from` が入場ページなら、SSO ポータルからの入場として扱い、ホーム（セッションがなければ「お知らせ」）を開く
+1. 着地ページの URL に `via=portal` があるか、`from` が入場に使われる既知のパス（`core.js` の `ENTRY_FROMS`）なら、入場として扱い、ホーム（セッションがなければ「お知らせ」）を開く。`via=portal` は、送信元が ex-tic の GET に ID 3 のルールが付ける。ポータルが開く URL は変わることがある（2026-12 に `FB01090G` から `FB01001G` に変わった。E-038）ため、パスに頼らず送信元で見分けている
 2. タブの `sessionStorage` に記録があれば、その画面の戻り先のメニュー画面を開く。再読み込み、Chrome によるタブの破棄、タブの複製では、この記録が引き継がれる
 3. どちらもなければホームを開く
 
@@ -56,7 +56,7 @@ DUET のサーバーは、セッションごとに「現在の画面」を1つ�
 
 DUET のセッションが壊れていても、DUET 側の SSO（Shibboleth）のログインが生きていれば、入場ページ `FB01090G.html` を `fetch` で GET し、`form1:goHome` を POST するだけで、新しいセッションができます（E-010）。拡張機能の知らないところでセッションが生きていた場合は、最初の GET でエラーになるので、もう一度だけ取り直します（E-006）。
 
-DUET のログアウトは、Shibboleth のログインまで終わらせることがあります（E-027）。この場合、入場ページの GET は大学の SSO への他サイトのリダイレクトになり、`fetch` では追えません。そこで、SSO ポータルからの入場に限り、`FB01090G.html?betterduet=sso` に本物の画面遷移をして、DUET に SSO を往復させます。この URL だけは `rules.json` の例外で遮断しません。
+DUET のログアウトは、Shibboleth のログインまで終わらせることがあります（E-027）。この場合、入場ページの GET は大学の SSO への他サイトのリダイレクトになり、`fetch` では追えません。そこで、着地ページで入り直しが SSO 切れになったときは、入場かどうかによらず、`FB01090G.html?betterduet=sso` に本物の画面遷移をして、DUET に SSO を往復させます。この URL だけは `rules.json` の例外（ID 2。ID 1 と ID 3 より優先度が高い）で遮断しません。往復は `betterduet:ssoTried` で1つのタブにつき1回までで、page.js が入場ページか DUET の画面を読み込んだときに消します。ブラウザを起動した直後は Shibboleth のログインも拡張機能の記録もないので、その日最初の入場はこの往復を通ります。
 
 ### 「戻る」（BACK-001〜004）
 

@@ -26,6 +26,8 @@ BetterDuet の設計の前提になる、DUET 側の挙動をまとめた文書�
 
 ポータルからの入場は、`FB01090G.html` への GET 1回だけです。リダイレクトは挟まりません（E-008）。
 
+2026-12-02 に確認したところ、ポータルの「DUET」が開く URL は `FB01001G.html` に変わっていました（E-038）。ポータルは `window.open(url, "_blank", "noopener,noreferrer")` で新しいタブを開きます。`FB01001G.html` に GET したとき DUET が何を返すか（入場ページか、`FB01090G` へのリダイレクトか、Shibboleth の往復か）と、セッションが生きているときに GET するとセッションが壊れるかは未検証です。上の 1〜3 の流れが今も同じかも未検証です。
+
 ### 入場ページは SSO を通らなくても開ける
 
 `FB01090G.html` は、ポータルを通らずに URL を直接開いても、`fetch` で GET しても、同じように入場ページが返ります。セッションが壊れたあとでも、これで新しいセッションが始まり、そのままホームやほかの画面へ進めます（E-009、E-010）。Shibboleth のログインが生きている間に限ると考えられます。Shibboleth のログインが切れた状態は未検証です。
@@ -403,3 +405,23 @@ Chrome 155。BetterDuet の「ブラウザの『戻る』」（SET-004）、ま�
 - ツールバーの「戻る」を本物のマウスで押すと、`alert` で「ブラウザの「戻る」ボタンは利用できません。」と英語の同じ文が出た。OK を押すと、画面はそのまま（マニュアル）で、続けてサイドメニューも使えた。DUET の `popstate` の処理は、遅れて登録しても働く
 - 同じ画面で Alt+← を本物のキー入力で押すと、何も起きなかった（警告も出ない）。DUET の keydown の処理が Alt+← を止めるため（「画面側の制限」のとおり）
 - 「タブとセッションの保護」をオフにして（遮断ルールも無効）ツールバーの再読み込みを押すと、GET が DUET に届き、「認証エラー」の画面になった（E-002 と同じ）
+
+### E-038 ポータルの入場 URL が `FB01001G.html` に変わり、SSO 切れのときに着地ページで止まる（2026-12-02）
+
+BetterDuet v0.3.0 以降（`main` の 323759c）を Univ の Chrome で有効にし、「タブとセッションの保護」はオンにした状態で試した。
+
+- ポータル（`doshisha.ex-tic.com/idm/user/portal/`）の「DUET」のリンクは `doPortal('https://duet.doshisha.ac.jp/gakusei/html/fb/fb010/FB01001G.html')` を呼ぶ。`doPortal` は `window.open(url, "_blank", "noopener,noreferrer")` で新しいタブを開く。E-008 の時点の入場 URL（`FB01090G.html`）から変わっている
+- Shibboleth のログインが生きている状態でポータルの「DUET」を押すと、新しいタブは着地ページ（`from=fb/fb010/FB01001G.html`）を経て、ホーム（`FB02001G`）が開いた。NOTICE-GUARD-2 が出た。入場ページ（`FB01090G`）からの入場とは扱われず、「お知らせ」ではなくホームが開いた
+- `fetch('/Shibboleth.sso/Logout')` で DUET 側の Shibboleth のログインだけを切った（応答は「Local Logout」の 200）。直後の入場ページの `fetch`（`redirect: 'manual'`）は `opaqueredirect` になった。この状態でも、拡張機能が最新の画面を記録していたときは、ポータルから開くとホームまで入れた（NOTICE-GUARD-2）。記録していたフォームでの本物の送信が、SSO を往復したためと考えられる（経路は未確認）
+- 拡張機能を再読み込みして `storage.session` の記録を消し（ブラウザを起動した直後と同じ状態）、Shibboleth のログインを切ってからポータルの「DUET」を押した。着地ページ（`from=fb/fb010/FB01001G.html`）に NOTICE-GUARD-4「SSO のログインが切れています」が出て止まった。`betterduet:ssoTried` は空のままで、GUARD-004 の SSO の往復は試されなかった。ポータルから開き直しても同じ判定になる
+- 続けて、そのタブを `FB01090G.html?betterduet=sso`（GUARD-001 の例外の URL）に移すと、ex-tic を往復し（ログインは残っていたので画面は出なかった）、ホームが開いた（NOTICE-GUARD-2）。タブの履歴は、着地ページ → `FB01090G.html?betterduet=sso`（3件）→ `FB02001G.html`（2件）だった。往復のあと入場ページではなくホームが開いたのは、アプリ側のセッション（`JSESSIONID`）が残っていて入場ページの GET がエラーになり、GUARD-003 で入り直したためと考えられる（未検証）
+- 「タブとセッションの保護」をオフにした状態で `FB01001G.html` を開いたときの DUET 本来の挙動は、まだ確かめていない
+
+### E-039 ポータルからの新しいタブの送信元は ex-tic で、`initiatorDomains` に一致する（2026-12-02）
+
+GUARD-001、GUARD-002、GUARD-004 の改訂（`rules.json` の ID 3、`via=portal`）を入れた BetterDuet を、Univ の Chrome で読み込み直して試した。
+
+- Shibboleth のログインがある状態で、ポータルの「DUET」を押した（`window.open(url, "_blank", "noopener,noreferrer")`）。開いたホームの `document.referrer` は `/betterduet-landing?from=fb/fb010/FB01001G.html&via=portal` だった。`noopener,noreferrer` で開かれたタブでも、要求の送信元は `doshisha.ex-tic.com` として扱われ、`initiatorDomains` の条件に一致した。ex-tic のホスト権限は要らなかった（E-025 と同じ）
+- 同じ状態で DUET のタブを再読み込みすると、着地ページは `from=fb/fb020/FB02001G.html` だけで `via` はなく、同じ画面が開き直された
+- 拡張機能を再読み込みし、`/Shibboleth.sso/Logout` で Shibboleth のログインを切ってから、ポータルの「DUET」を押した。着地ページ → `FB01090G.html?betterduet=sso`（SSO の往復）→ ホームと進み、NOTICE-GUARD-2 が出た。E-038 では、同じ状態で着地ページに止まっていた
+- 同じ状態を作り直して、DUET の画面を再読み込みした（入場ではない着地ページ）。同じく SSO を往復してホームが開き、`betterduet:ssoTried` は消えていた

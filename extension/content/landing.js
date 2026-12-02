@@ -82,10 +82,11 @@
     async function run() {
         buildPanel();
         try {
-            const from = new URLSearchParams(location.search).get("from");
+            const params = new URLSearchParams(location.search);
             const state = await Nav.send({ type: "state:get" });
             const target = C.landingTarget({
-                from: from,
+                from: params.get("from"),
+                via: params.get("via"),
                 record: session.getJson(KEY_TAB),
                 ownTabId: typeof state.tabId === "number" ? state.tabId : null,
                 loggedOut: !!state.loggedOut,
@@ -97,19 +98,23 @@
                 return;
             }
 
-            const options = { onNotice: showNotice };
-            let request;
-            if (target.kind === "entry") {
-                // After a DUET logout the Shibboleth session is gone too (E-027). A fetch cannot follow the
-                // cross-site SSO redirect, so let DUET's own entry page do the round trip once (GUARD-004).
-                options.onNotice = (id) => {
-                    if (id === "GUARD-4" && !session.get(KEY_SSO_TRIED)) {
+            // The Shibboleth session may be gone (logout E-027, browser start E-038). A fetch cannot follow the
+            // cross-site SSO redirect, so let DUET's own entry page do the round trip once (GUARD-004). A landing
+            // tab shows no DUET screen and holds no input, so this applies whatever the tab was opening.
+            const options = {
+                onNotice: (id) => {
+                    if (C.shouldRetrySso(id, !!session.get(KEY_SSO_TRIED))) {
                         session.set(KEY_SSO_TRIED, "1");
+                        // The round trip shows the entry page, not the screen this tab meant to reopen.
+                        session.remove(KEY_NOTICE);
                         location.replace(C.SSO_RETRY_URL);
                         return;
                     }
                     showNotice(id);
-                };
+                },
+            };
+            let request;
+            if (target.kind === "entry") {
                 request = { type: "open:request", screenId: C.HOME, reason: "entry" };
             } else {
                 if (target.hadDetail) {

@@ -45,6 +45,11 @@ const BetterDuetCore = (() => {
 
     const ENTRY_PATH = "/gakusei/html/fb/fb010/FB01090G.html";
     const ENTRY_FROM = "fb/fb010/FB01090G.html";
+    // Landing `from` values that mean "the user is entering DUET". The SSO portal opened FB01090G until
+    // 2026-10 and FB01001G from 2026-12 (E-008, E-038). The portal rule's via=portal covers future changes.
+    const ENTRY_FROMS = Object.freeze([ENTRY_FROM, "fb/fb010/FB01001G.html"]);
+    // rules.json rule 3 appends via=portal to navigations started by the SSO portal (GUARD-001).
+    const PORTAL_VIA = "portal";
     const ENTRY_SCREEN = "FB01090G";
     const LANDING_PATH = "/betterduet-landing";
     const SSO_PORTAL_URL = "https://doshisha.ex-tic.com/idm/user/portal/";
@@ -268,8 +273,8 @@ const BetterDuetCore = (() => {
         return null;
     }
 
-    function landingTarget({ from, record, ownTabId, loggedOut }) {
-        if (from === ENTRY_FROM) {
+    function landingTarget({ from, via, record, ownTabId, loggedOut }) {
+        if (via === PORTAL_VIA || ENTRY_FROMS.includes(from)) {
             return { kind: "entry" };
         }
         if (loggedOut) {
@@ -284,6 +289,11 @@ const BetterDuetCore = (() => {
             };
         }
         return { kind: "screen", screenId: HOME, duplicated: false, hadDetail: false };
+    }
+
+    // GUARD-004: a landing tab answers an SSO-expired revival with one real SSO round trip, whatever it was opening.
+    function shouldRetrySso(noticeId, alreadyTried) {
+        return noticeId === "GUARD-4" && !alreadyTried;
     }
 
     function isLogoutBody(body) {
@@ -390,6 +400,8 @@ const BetterDuetCore = (() => {
         COMMON_FORM_IDS,
         ENTRY_PATH,
         ENTRY_FROM,
+        ENTRY_FROMS,
+        PORTAL_VIA,
         ENTRY_SCREEN,
         LANDING_PATH,
         SSO_PORTAL_URL,
@@ -421,6 +433,7 @@ const BetterDuetCore = (() => {
         applyLoad,
         planBack,
         landingTarget,
+        shouldRetrySso,
         isLogoutBody,
         classifyEntryHtml,
         openUrlSource,
